@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>StreetStyle by Juan Andrés — Tienda</title>
+  <style>
+    :root{
+      --bg:#0f1724; /* deep navy */
+      --accent:#ff6b35; /* vibrant orange */
+      --muted:#9aa4b2; /* cool gray */
+      --card:#0b1220;
+      --white:#ffffff;
+      --glass: rgba(255,255,255,0.04);
+      font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    body{margin:0;background:linear-gradient(180deg,var(--bg),#071021);color:var(--muted);min-height:100vh}
+    header{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid rgba(255,255,255,0.03)}
+    .brand{display:flex;gap:12px;align-items:center}
+    .logo{width:56px;height:56px;background:linear-gradient(135deg,var(--accent),#ff9a57);display:grid;place-items:center;border-radius:10px;color:var(--white);font-weight:800}
+    .brand h1{margin:0;font-size:18px;color:var(--white)}
+    .brand p{margin:0;font-size:12px;color:var(--muted)}
+    main{display:grid;grid-template-columns:1fr 360px;gap:20px;padding:24px}
+    .controls{display:flex;gap:12px;align-items:center}
+    .categories{background:var(--card);padding:12px;border-radius:12px}
+    .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+    .card{background:var(--card);padding:12px;border-radius:12px;color:var(--muted);display:flex;flex-direction:column;gap:8px}
+    .img{height:150px;border-radius:8px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(0,0,0,0.2));display:grid;place-items:center;font-weight:700;color:var(--white)}
+    button{background:var(--accent);color:var(--white);border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    select, .search{padding:8px;border-radius:8px;border:0;background:var(--glass);color:var(--white)}
+    .cart{position:sticky;top:24px;background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(0,0,0,0.04));padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+    .cart h3{color:var(--white);margin-top:0}
+    .cart .line{display:flex;justify-content:space-between;margin:8px 0}
+    .empty{color:var(--muted);font-size:14px}
+    footer{padding:20px;text-align:center;color:var(--muted);font-size:13px}
+    .badge{background:rgba(255,255,255,0.04);padding:6px 8px;border-radius:999px;color:var(--muted)}
+  </style>
+  <!-- PayPal SDK (sandbox 'sb' client-id) -->
+  <script src="https://www.paypal.com/sdk/js?client-id=sb&currency=COP"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">SS</div>
+      <div>
+        <h1>StreetStyle</h1>
+        <p>By Juan Andrés — Urban essentials</p>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="badge" id="cartCount">0 artículos · 0</div>
+    </div>
+  </header>
+  <main>
+    <section>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <div style="display:flex;gap:8px">
+          <select id="categoryFilter" aria-label="Filtrar por categoría">
+            <option value="all">Todas las categorías</option>
+            <option value="Hoodies">Hoodies</option>
+            <option value="Gorras">Gorras</option>
+            <option value="Busos oversize">Busos oversize</option>
+          </select>
+          <input class="search" id="searchInput" placeholder="Buscar producto...">
+        </div>
+        <div style="color:var(--muted);font-size:13px">Mostrando <span id="shownCount">0</span> productos</div>
+      </div>
+      <div class="products" id="productGrid"></div>
+    </section>
+
+    <aside class="cart">
+      <h3>Carrito</h3>
+      <div id="cartItems"></div>
+      <div style="border-top:1px dashed rgba(255,255,255,0.04);padding-top:12px;margin-top:12px">
+        <div class="line"><span>Subtotal</span><strong id="subtotal">$0</strong></div>
+        <div class="line"><span>Envío</span><span id="shipping">Gratis</span></div>
+        <div class="line" style="font-size:18px;color:var(--white)"><span>Total</span><strong id="total">$0</strong></div>
+        <div id="paypalContainer" style="margin-top:12px"></div>
+        <button id="clearCart">Vaciar carrito</button>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    © <span id="year"></span> StreetStyle by Juan Andrés — Demo tienda
+  </footer>
+
+  <script>
+    // Dataset inicial
+    const productos = [
+      {id:1,name:'Hoodie “Black Street”',category:'Hoodies',price:120000},
+      {id:2,name:'Hoodie “Retro Gray”',category:'Hoodies',price:115000},
+      {id:3,name:'Gorra “NYC Flat”',category:'Gorras',price:75000},
+      {id:4,name:'Gorra “Classic White”',category:'Gorras',price:70000},
+      {id:5,name:'Buso Oversize “Storm”',category:'Busos oversize',price:95000},
+      {id:6,name:'Buso Oversize “Skyline”',category:'Busos oversize',price:99000}
+    ];
+
+    // Helpers
+    const fmt = new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP'});
+    const $ = sel => document.querySelector(sel);
+
+    // Cart stored as {id: qty}
+    let cart = JSON.parse(localStorage.getItem('ss_cart')||'{}');
+
+    function saveCart(){ localStorage.setItem('ss_cart', JSON.stringify(cart)); renderCart(); updateBadge(); }
+    function updateBadge(){
+      const count = Object.values(cart).reduce((s,n)=>s+n,0);
+      const total = calcTotal();
+      $('#cartCount').textContent = `${count} artículos · ${fmt.format(total)}`;
+    }
+
+    function calcTotal(){
+      let sum=0; for(const [id,qty] of Object.entries(cart)){ const p = productos.find(x=>x.id==id); if(p) sum += p.price * qty }
+      return sum;
+    }
+
+    function renderProductos(list){
+      const grid = $('#productGrid'); grid.innerHTML='';
+      list.forEach(p=>{
+        const div = document.createElement('div'); div.className='card';
+        div.innerHTML = `
+          <div class="img" aria-hidden>\n            <div>IMG</div>\n          </div>
+          <div style="flex:1">\n            <div style="color:var(--white);font-weight:700">${p.name}</div>\n            <div style="font-size:13px">${p.category}</div>\n          </div>
+          <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">\n            <div style="font-weight:700">${fmt.format(p.price)}</div>\n            <div>\n              <button data-add="${p.id}">Añadir</button>\n            </div>\n          </div>
+        `;
+        grid.appendChild(div);
+      });
+      $('#shownCount').textContent = list.length;
+      // bind add buttons
+      grid.querySelectorAll('button[data-add]').forEach(btn=>{ btn.onclick = ()=>{ const id=btn.getAttribute('data-add'); addToCart(id); } });
+    }
+
+    function addToCart(id){ cart[id] = (cart[id]||0)+1; saveCart(); }
+
+    function removeFromCart(id){ delete cart[id]; saveCart(); }
+
+    function changeQty(id,delta){ cart[id] = Math.max(0,(cart[id]||0)+delta); if(cart[id]==0) delete cart[id]; saveCart(); }
+
+    function renderCart(){
+      const container = $('#cartItems'); container.innerHTML='';
+      const entries = Object.entries(cart);
+      if(entries.length===0){ container.innerHTML = '<div class="empty">Tu carrito está vacío.</div>'; $('#subtotal').textContent = fmt.format(0); $('#total').textContent = fmt.format(0); $('#paypalContainer').innerHTML=''; renderPayPal(); return; }
+      entries.forEach(([id,qty])=>{
+        const p = productos.find(x=>x.id==id);
+        if(!p) return;
+        const line = document.createElement('div'); line.className='line';
+        line.innerHTML = `<div style="flex:1">${p.name} <div style="font-size:12px;color:var(--muted)">x${qty}</div></div><div style="text-align:right">${fmt.format(p.price*qty)}<div style="display:flex;gap:6px;margin-top:6px;justify-content:flex-end"><button data-minus="${id}">-</button><button data-plus="${id}">+</button><button data-rem="${id}" style="background:#333;color:var(--muted)">Eliminar</button></div></div>`;
+        container.appendChild(line);
+      });
+      document.querySelectorAll('[data-minus]').forEach(b=>b.onclick=()=>{ changeQty(b.getAttribute('data-minus'),-1); });
+      document.querySelectorAll('[data-plus]').forEach(b=>b.onclick=()=>{ changeQty(b.getAttribute('data-plus'),1); });
+      document.querySelectorAll('[data-rem]').forEach(b=>b.onclick=()=>{ removeFromCart(b.getAttribute('data-rem')); });
+
+      const subtotal = calcTotal();
+      $('#subtotal').textContent = fmt.format(subtotal);
+      $('#total').textContent = fmt.format(subtotal);
+      renderPayPal();
+    }
+
+    // PayPal render: only if total > 0
+    function renderPayPal(){
+      const container = document.getElementById('paypalContainer'); container.innerHTML='';
+      const total = calcTotal();
+      if(total <= 0) return; // don't render
+
+      // create a div for buttons
+      const div = document.createElement('div'); div.id = 'paypal-buttons'; container.appendChild(div);
+
+      // Ensure paypal object available
+      if(typeof paypal === 'undefined'){
+        container.innerHTML = '<div style="color:var(--muted)">PayPal (SDK no cargado)</div>';
+        return;
+      }
+
+      paypal.Buttons({
+        style: { layout: 'vertical', color:'gold', shape:'rect', label:'pay' },
+        createOrder: function(data, actions){
+          return actions.order.create({
+            purchase_units: [{
+              amount: { value: String(total), currency_code: 'COP' }
+            }]
+          });
+        },
+        onApprove: function(data, actions){
+          return actions.order.capture().then(function(details){
+            alert('Pago simulado exitoso. ID: ' + details.id + '\nGracias por tu compra, ' + (details.payer.name && details.payer.name.given_name ? details.payer.name.given_name : '') );
+            cart = {}; saveCart();
+          });
+        }
+      }).render('#paypal-buttons');
+    }
+
+    // Filters
+    $('#categoryFilter').addEventListener('change',()=>applyFilters());
+    $('#searchInput').addEventListener('input',()=>applyFilters());
+    $('#clearCart').addEventListener('click',()=>{ if(confirm('Vaciar carrito?')){ cart={}; saveCart(); } });
+
+    function applyFilters(){
+      const cat = $('#categoryFilter').value;
+      const q = $('#searchInput').value.toLowerCase().trim();
+      const filtered = productos.filter(p=> (cat==='all' || p.category===cat) && (p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)) );
+      renderProductos(filtered);
+    }
+
+    // Init
+    document.getElementById('year').textContent = new Date().getFullYear();
+    renderProductos(productos);
+    renderCart();
+    updateBadge();
+    applyFilters();
+  </script>
+</body>
+</html>
